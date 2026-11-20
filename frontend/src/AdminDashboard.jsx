@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 import API_BASE_URL from "./api";
 
@@ -27,6 +26,14 @@ function AdminDashboard({ user, token, onLogout }) {
     username: "",
     password: "",
     class_name: ""
+  });
+
+  // Teacher editing states
+  const [editingTeacher, setEditingTeacher] = useState(null);
+  const [editTeacherData, setEditTeacherData] = useState({
+    username: "",
+    password: "",
+    class_names: []
   });
 
   const today = new Date();
@@ -464,6 +471,95 @@ function AdminDashboard({ user, token, onLogout }) {
     }
   };
 
+  // Open teacher edit form
+  const handleEditTeacher = (teacher) => {
+    const assignedClasses = teacher.assigned_classes
+      ? teacher.assigned_classes.split(",").map(className => className.trim()).filter(Boolean)
+      : [];
+
+    setEditingTeacher(teacher.id);
+    setEditTeacherData({
+      username: teacher.username || "",
+      password: "",
+      class_names: assignedClasses
+    });
+
+    setShowTeacherForm(false);
+    setError("");
+    setSuccess("");
+  };
+
+  // Handle changes in teacher edit form
+  const handleEditTeacherChange = (e) => {
+    const { name, value, selectedOptions } = e.target;
+
+    if (name === "class_names") {
+      setEditTeacherData(previous => ({
+        ...previous,
+        class_names: Array.from(selectedOptions, option => option.value)
+      }));
+    } else {
+      setEditTeacherData(previous => ({
+        ...previous,
+        [name]: value
+      }));
+    }
+  };
+
+  // Update teacher username, password (if supplied), and assigned classes
+  const handleUpdateTeacher = async (e) => {
+    e.preventDefault();
+
+    setError("");
+    setSuccess("");
+
+    if (editTeacherData.class_names.length === 0) {
+      setError("Please assign at least one class to this teacher.");
+      return;
+    }
+
+    if (editTeacherData.password && editTeacherData.password.length < 8) {
+      setError("The new password must contain at least 8 characters.");
+      return;
+    }
+
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/api/teachers/${editingTeacher}`,
+        {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            ...headers
+          },
+          body: JSON.stringify(editTeacherData)
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Failed to update teacher.");
+      }
+
+      setSuccess("Teacher details updated successfully!");
+      cancelEditTeacher();
+      await fetchTeachers();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  // Cancel teacher editing
+  const cancelEditTeacher = () => {
+    setEditingTeacher(null);
+    setEditTeacherData({
+      username: "",
+      password: "",
+      class_names: []
+    });
+  };
+
   // Delete teacher
   const handleDeleteTeacher = async (teacherId) => {
     const confirmed = window.confirm(
@@ -491,6 +587,9 @@ function AdminDashboard({ user, token, onLogout }) {
       }
 
       setSuccess("Teacher account deleted successfully!");
+      if (editingTeacher === teacherId) {
+        cancelEditTeacher();
+      }
       await fetchTeachers();
     } catch (err) {
       setError(err.message);
@@ -1038,6 +1137,7 @@ function AdminDashboard({ user, token, onLogout }) {
               className="add-student-button"
               onClick={() => {
                 setShowTeacherForm(!showTeacherForm);
+                setEditingTeacher(null);
                 setError("");
                 setSuccess("");
               }}
@@ -1105,6 +1205,69 @@ function AdminDashboard({ user, token, onLogout }) {
             </form>
           )}
 
+          {/* Edit teacher form */}
+          {editingTeacher !== null && (
+            <form
+              className="student-form"
+              onSubmit={handleUpdateTeacher}
+            >
+              <h3>Edit Teacher Account</h3>
+
+              <div className="student-form-grid">
+                <input
+                  name="username"
+                  placeholder="Teacher Username"
+                  value={editTeacherData.username}
+                  onChange={handleEditTeacherChange}
+                  required
+                />
+
+                <input
+                  name="password"
+                  type="password"
+                  placeholder="New Password (leave blank to keep current)"
+                  value={editTeacherData.password}
+                  onChange={handleEditTeacherChange}
+                  minLength="8"
+                />
+
+                <label>
+                  Assigned Classes
+                  <select
+                    name="class_names"
+                    value={editTeacherData.class_names}
+                    onChange={handleEditTeacherChange}
+                    multiple
+                    required
+                  >
+                    {classes.map(className => (
+                      <option key={className} value={className}>
+                        {className}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <p className="section-description">
+                Hold Ctrl (Windows) or Command (Mac) to select more than one class.
+                Leave the password field blank if you do not want to change it.
+              </p>
+
+              <button type="submit" className="add-student-button">
+                Update Teacher
+              </button>
+
+              <button
+                type="button"
+                className="logout-button"
+                onClick={cancelEditTeacher}
+              >
+                Cancel
+              </button>
+            </form>
+          )}
+
           <div className="student-table-container">
             <h3>Registered Teachers</h3>
 
@@ -1129,6 +1292,14 @@ function AdminDashboard({ user, token, onLogout }) {
                       <td>{teacher.assigned_classes || "Not assigned"}</td>
 
                       <td>
+                        <button
+                          type="button"
+                          className="add-student-button"
+                          onClick={() => handleEditTeacher(teacher)}
+                        >
+                          Edit
+                        </button>
+
                         <button
                           type="button"
                           className="logout-button"
